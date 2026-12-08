@@ -1,0 +1,31 @@
+services:
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    profiles:
+      - ollama
+
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_CHAT_MODEL: ${GEMINI_CHAT_MODEL:-gemini-3.5-flash-lite}
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+      EMBEDDING_PROVIDER: fastembed
+      HANDBOOK_CHUNK_LEVEL: section
+      API_KEYS: hr_key:hr,finance_key:finance,general_key:general
+      REVOKED_KEYS: revoked_key
+    volumes:
+      - ./data/index:/app/data/index
+      - ./logs:/app/logs
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  ollama_data:

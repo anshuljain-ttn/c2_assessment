@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Secure Knowledge Assistant</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; color: #1a1a1a; }
+    h1 { font-size: 1.4rem; }
+    label { display: block; margin: 0.8rem 0 0.2rem; font-weight: 600; }
+    select, input, textarea, button { font: inherit; padding: 0.5rem; width: 100%; box-sizing: border-box; }
+    button { width: auto; margin-top: 0.8rem; cursor: pointer; }
+    .row { display: flex; justify-content: space-between; align-items: center; }
+    .error { color: #b00020; margin-top: 0.6rem; }
+    .answer { white-space: pre-wrap; background: #f4f4f6; padding: 0.8rem; border-radius: 6px; margin-top: 1rem; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <h1>Secure Knowledge Assistant</h1>
+
+  <section id="login">
+    <p>Select your role and enter your API key. The server decides what you can see from the key, not from the role you pick.</p>
+    <label for="role">Role</label>
+    <select id="role">
+      <option value="hr">HR</option>
+      <option value="finance">Finance</option>
+      <option value="general">General employee</option>
+    </select>
+    <label for="apikey">API key</label>
+    <input id="apikey" type="password" autocomplete="off" placeholder="API key">
+    <button id="signin" type="button">Sign in</button>
+    <div id="login-error" class="error"></div>
+  </section>
+
+  <section id="chat" class="hidden">
+    <div class="row">
+      <span>Signed in as <strong id="team"></strong></span>
+      <button id="signout" type="button">Sign out</button>
+    </div>
+    <label for="question">Question</label>
+    <textarea id="question" rows="3" maxlength="2000"></textarea>
+    <button id="ask" type="button">Ask</button>
+    <div id="chat-error" class="error"></div>
+    <div id="answer" class="answer hidden"></div>
+  </section>
+
+  <script>
+    // The API key is held in memory only (not localStorage), so a page reload signs out.
+    let apiKey = "";
+
+    const $ = (id) => document.getElementById(id);
+
+    function show(loggedIn) {
+      $("login").classList.toggle("hidden", loggedIn);
+      $("chat").classList.toggle("hidden", !loggedIn);
+    }
+
+    function signOut(message) {
+      apiKey = "";
+      $("apikey").value = "";
+      $("answer").classList.add("hidden");
+      $("chat-error").textContent = "";
+      $("login-error").textContent = message || "";
+      show(false);
+    }
+
+    async function signIn() {
+      $("login-error").textContent = "";
+      const key = $("apikey").value.trim();
+      if (!key) {
+        $("login-error").textContent = "Enter an API key.";
+        return;
+      }
+      let res;
+      try {
+        res = await fetch("/me", { headers: { "X-API-Key": key } });
+      } catch (e) {
+        $("login-error").textContent = "Cannot reach the server.";
+        return;
+      }
+      if (res.status === 401) {
+        $("login-error").textContent = "Missing or invalid API key.";
+        return;
+      }
+      if (!res.ok) {
+        $("login-error").textContent = "Sign-in failed (" + res.status + ").";
+        return;
+      }
+      const { team } = await res.json();
+      if (team !== $("role").value) {
+        $("login-error").textContent = "This key does not belong to the selected role.";
+        return;
+      }
+      apiKey = key;
+      $("apikey").value = "";
+      $("team").textContent = team;
+      show(true);
+    }
+
+    async function ask() {
+      $("chat-error").textContent = "";
+      const question = $("question").value.trim();
+      if (!question) {
+        $("chat-error").textContent = "Enter a question.";
+        return;
+      }
+      $("ask").disabled = true;
+      try {
+        const res = await fetch("/ask", {
+          method: "POST",
+          headers: { "X-API-Key": apiKey, "Content-Type": "application/json" },
+          body: JSON.stringify({ question }),
+        });
+        if (res.status === 401) {
+          signOut("Your key is no longer valid. Please sign in again.");
+          return;
+        }
+        if (res.status === 503) {
+          $("chat-error").textContent = "The language model is not available. Check the server configuration.";
+          return;
+        }
+        if (!res.ok) {
+          $("chat-error").textContent = "Request failed (" + res.status + ").";
+          return;
+        }
+        const data = await res.json();
+        $("answer").textContent = data.answer;
+        $("answer").classList.remove("hidden");
+      } catch (e) {
+        $("chat-error").textContent = "Cannot reach the server.";
+      } finally {
+        $("ask").disabled = false;
+      }
+    }
+
+    $("signin").addEventListener("click", signIn);
+    $("signout").addEventListener("click", () => signOut(""));
+    $("ask").addEventListener("click", ask);
+    $("apikey").addEventListener("keydown", (e) => { if (e.key === "Enter") signIn(); });
+  </script>
+</body>
+</html>
